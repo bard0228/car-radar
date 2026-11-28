@@ -126,6 +126,7 @@ class SettingsActivity : BaseLiquidActivity() {
                 Toast.makeText(this, "懸浮視窗權限已開啟", Toast.LENGTH_SHORT).show()
             }
         }
+        setupOrbAppearanceControls()
 
         // Background location & battery optimization
         updatePermissionLabels()
@@ -254,6 +255,169 @@ class SettingsActivity : BaseLiquidActivity() {
             .setPositiveButton("儲存") { _, _ ->
                 prefs.btDeviceAddresses = selected
                 updateBtSummary()
+            }
+            .setNegativeButton("取消", null)
+            .create()
+        dialog.window?.setBackgroundDrawableResource(tw.bard.carradar.R.drawable.bg_glass_dialog)
+        dialog.show()
+    }
+
+    private fun setupOrbAppearanceControls() {
+        val presetColors = listOf(
+            0xFFDCECE3.toInt(), // 鼠尾草綠
+            0xFFF4F7F5.toInt(), // 冰霜白
+            0xFFDCE8F4.toInt(), // 晴空藍
+            0xFFEFE6D8.toInt(), // 暖沙杏
+            0xFFE7E2F0.toInt(), // 霧薰衣草
+            0xFFCFD7D3.toInt()  // 曜石灰
+        )
+
+        val density = resources.displayMetrics.density
+        val swatchSize = (34f * density).toInt()
+        val swatchMargin = (8f * density).toInt()
+
+        fun rebuildSwatches() {
+            binding.orbSwatches.removeAllViews()
+            val selectedColor = prefs.orbBaseColor
+            for (c in presetColors) {
+                val isSelected = (c == selectedColor)
+                val dot = android.view.View(this).apply {
+                    layoutParams = android.widget.LinearLayout.LayoutParams(swatchSize, swatchSize).apply {
+                        marginEnd = swatchMargin
+                    }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(c)
+                        setStroke(
+                            if (isSelected) (2.5f * density).toInt() else (1f * density).toInt(),
+                            if (isSelected) ContextCompat.getColor(this@SettingsActivity, tw.bard.carradar.R.color.accent_sage)
+                            else android.graphics.Color.parseColor("#400F172A")
+                        )
+                    }
+                    setOnClickListener {
+                        prefs.orbBaseColor = c
+                        rebuildSwatches()
+                        refreshOrbPreview()
+                    }
+                }
+                binding.orbSwatches.addView(dot)
+            }
+        }
+
+        binding.sliderOrbAlpha.value = prefs.orbAlphaPct.toFloat().coerceIn(20f, 100f)
+        binding.sliderOrbSaturation.value = prefs.orbSaturationPct.toFloat().coerceIn(0f, 150f)
+
+        binding.sliderOrbAlpha.addOnChangeListener { _, v, _ ->
+            prefs.orbAlphaPct = v.toInt()
+            refreshOrbPreview()
+        }
+        binding.sliderOrbSaturation.addOnChangeListener { _, v, _ ->
+            prefs.orbSaturationPct = v.toInt()
+            refreshOrbPreview()
+        }
+        binding.btnOrbCustomColor.setOnClickListener {
+            showCustomOrbColorDialog {
+                rebuildSwatches()
+                refreshOrbPreview()
+            }
+        }
+        binding.btnOrbReset.setOnClickListener {
+            prefs.orbBaseColor = 0xFFDCECE3.toInt()
+            prefs.orbAlphaPct = 92
+            prefs.orbSaturationPct = 100
+            binding.sliderOrbAlpha.value = 92f
+            binding.sliderOrbSaturation.value = 100f
+            rebuildSwatches()
+            refreshOrbPreview()
+        }
+
+        rebuildSwatches()
+        refreshOrbPreview()
+    }
+
+    private fun refreshOrbPreview() {
+        val alpha = prefs.orbAlphaPct
+        val sat = prefs.orbSaturationPct
+        binding.tvOrbAlpha.text = "水球透明度：$alpha%"
+        binding.tvOrbSaturation.text = "水球飽和度：$sat%"
+        binding.orbPreview.baseColor = prefs.orbBaseColor
+        binding.orbPreview.alphaPct = alpha
+        binding.orbPreview.saturationPct = sat
+    }
+
+    private fun showCustomOrbColorDialog(onPicked: () -> Unit) {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(prefs.orbBaseColor, hsv)
+        var hue = hsv[0]
+        var sat = hsv[1].coerceIn(0.05f, 0.85f)
+        var value = hsv[2].coerceIn(0.65f, 1.0f)
+
+        val density = resources.displayMetrics.density
+        val pad = (18f * density).toInt()
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, (8f * density).toInt(), pad, (4f * density).toInt())
+        }
+
+        val previewDot = android.view.View(this).apply {
+            layoutParams = android.widget.LinearLayout.LayoutParams((52f * density).toInt(), (52f * density).toInt()).apply {
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+                bottomMargin = (12f * density).toInt()
+            }
+        }
+
+        fun currentColor(): Int = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value))
+        fun updateDot() {
+            previewDot.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(currentColor())
+                setStroke((1.5f * density).toInt(), android.graphics.Color.parseColor("#330F172A"))
+            }
+        }
+        updateDot()
+
+        val hueLabel = android.widget.TextView(this).apply {
+            text = "色相 (Hue)"
+            setTextColor(ContextCompat.getColor(this@SettingsActivity, tw.bard.carradar.R.color.text_secondary))
+            textSize = 13f
+        }
+        val hueSlider = com.google.android.material.slider.Slider(this).apply {
+            valueFrom = 0f
+            valueTo = 360f
+            value = hue.coerceIn(0f, 360f)
+            addOnChangeListener { _, v, _ ->
+                hue = v
+                updateDot()
+            }
+        }
+
+        val briLabel = android.widget.TextView(this).apply {
+            text = "明度 (Brightness)"
+            setTextColor(ContextCompat.getColor(this@SettingsActivity, tw.bard.carradar.R.color.text_secondary))
+            textSize = 13f
+        }
+        val briSlider = com.google.android.material.slider.Slider(this).apply {
+            valueFrom = 0.65f
+            valueTo = 1.0f
+            value = value.coerceIn(0.65f, 1.0f)
+            addOnChangeListener { _, v, _ ->
+                value = v
+                updateDot()
+            }
+        }
+
+        container.addView(previewDot)
+        container.addView(hueLabel)
+        container.addView(hueSlider)
+        container.addView(briLabel)
+        container.addView(briSlider)
+
+        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this, tw.bard.carradar.R.style.Theme_CarRadar_Dialog)
+            .setTitle("自訂水球底色")
+            .setView(container)
+            .setPositiveButton("套用") { _, _ ->
+                prefs.orbBaseColor = currentColor()
+                onPicked()
             }
             .setNegativeButton("取消", null)
             .create()

@@ -96,6 +96,27 @@ class Prefs(context: Context) {
         get() = sp.getString("overlay_side", "RIGHT") ?: "RIGHT"
         set(v) { sp.edit().putString("overlay_side", v).apply() }
 
+    // 懸浮水球外觀（底色、透明度、飽和度）
+    var orbBaseColor: Int
+        get() = sp.getInt("orb_base_color", 0xFFDCECE3.toInt())
+        set(v) { sp.edit().putInt("orb_base_color", v).apply() }
+
+    var orbAlphaPct: Int
+        get() = sp.getInt("orb_alpha_pct", 92).coerceIn(20, 100)
+        set(v) { sp.edit().putInt("orb_alpha_pct", v.coerceIn(20, 100)).apply() }
+
+    var orbSaturationPct: Int
+        get() = sp.getInt("orb_saturation_pct", 100).coerceIn(0, 150)
+        set(v) { sp.edit().putInt("orb_saturation_pct", v.coerceIn(0, 150)).apply() }
+
+    fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        sp.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        sp.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
     // 單點靜音清單
     var mutedCameraIds: Set<String>
         get() = sp.getStringSet("muted_cameras", emptySet())?.toSet() ?: emptySet()

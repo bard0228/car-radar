@@ -16,9 +16,70 @@ import androidx.core.content.res.ResourcesCompat
 import tw.bard.carradar.R
 import tw.bard.carradar.core.ActiveCameraHud
 import tw.bard.carradar.core.CameraKind
+import tw.bard.carradar.data.Prefs
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
+
+data class OrbAppearanceColors(
+    val fillStart: Int,
+    val fillEnd: Int,
+    val sheenTop: Int,
+    val strokeColor: Int,
+    val shadowColor: Int
+)
+
+object OrbAppearanceResolver {
+    fun resolve(
+        baseColor: Int,
+        alphaPct: Int,
+        saturationPct: Int,
+        isOverspeed: Boolean
+    ): OrbAppearanceColors {
+        val alphaFactor = (alphaPct.coerceIn(20, 100) / 100f)
+        val shadowAlpha = (40f * alphaFactor).roundToInt().coerceIn(8, 255)
+        val sheenAlpha = (194f * alphaFactor).roundToInt().coerceIn(28, 255)
+        val strokeAlpha = (255f * (0.45f + 0.55f * alphaFactor)).roundToInt().coerceIn(80, 255)
+
+        if (isOverspeed) {
+            val startA = (252f * alphaFactor).roundToInt().coerceIn(36, 255)
+            val endA = (240f * alphaFactor).roundToInt().coerceIn(32, 255)
+            return OrbAppearanceColors(
+                fillStart = Color.argb(startA, 255, 244, 244),
+                fillEnd = Color.argb(endA, 253, 226, 226),
+                sheenTop = Color.argb(sheenAlpha, 255, 255, 255),
+                strokeColor = Color.argb(230, 201, 74, 74),
+                shadowColor = Color.argb(60, 201, 74, 74)
+            )
+        }
+
+        val hsv = FloatArray(3)
+        Color.colorToHSV(baseColor, hsv)
+        hsv[1] = (hsv[1] * (saturationPct.coerceIn(0, 150) / 100f)).coerceIn(0f, 1f)
+        val saturatedRgb = Color.HSVToColor(hsv)
+
+        val r = Color.red(saturatedRgb)
+        val g = Color.green(saturatedRgb)
+        val b = Color.blue(saturatedRgb)
+
+        // Blend top-left highlight toward crisp white while preserving hue tint
+        val startR = (255f * 0.72f + r * 0.28f).roundToInt().coerceIn(0, 255)
+        val startG = (255f * 0.72f + g * 0.28f).roundToInt().coerceIn(0, 255)
+        val startB = (255f * 0.72f + b * 0.28f).roundToInt().coerceIn(0, 255)
+
+        val startA = (250f * alphaFactor).roundToInt().coerceIn(32, 255)
+        val endA = (235f * alphaFactor).roundToInt().coerceIn(28, 255)
+
+        return OrbAppearanceColors(
+            fillStart = Color.argb(startA, startR, startG, startB),
+            fillEnd = Color.argb(endA, r, g, b),
+            sheenTop = Color.argb(sheenAlpha, 255, 255, 255),
+            strokeColor = Color.argb(strokeAlpha, 255, 255, 255),
+            shadowColor = Color.argb(shadowAlpha, 30, 41, 59)
+        )
+    }
+}
 
 /**
  * Full-screen FLAG_NOT_TOUCHABLE hardware-accelerated canvas for the Floating Liquid Water-Ball.
@@ -32,6 +93,7 @@ class LiquidOrbView(
     val physics: LiquidOrbPhysics
 ) : View(context) {
 
+    private val prefs = Prefs(context)
     var speedKmh: Int = 0
     var activeHud: ActiveCameraHud? = null
     private var lastDisplayHud: ActiveCameraHud? = null
@@ -157,6 +219,13 @@ class LiquidOrbView(
             0f
         }
 
+        val orbColors = OrbAppearanceResolver.resolve(
+            baseColor = prefs.orbBaseColor,
+            alphaPct = prefs.orbAlphaPct,
+            saturationPct = prefs.orbSaturationPct,
+            isOverspeed = isOverspeed
+        )
+
         // 1. Soft Ambient Shadow Halo
         val shadowRadius = r * 1.18f
         shadowPaint.shader = RadialGradient(
@@ -164,7 +233,7 @@ class LiquidOrbView(
             cy + dp(2.5f),
             shadowRadius,
             intArrayOf(
-                if (isOverspeed) Color.parseColor("#3CC94A4A") else Color.parseColor("#281E293B"),
+                orbColors.shadowColor,
                 Color.TRANSPARENT
             ),
             floatArrayOf(0.58f, 1f),
@@ -211,8 +280,8 @@ class LiquidOrbView(
                 cy - ry,
                 gradRight,
                 cy + ry,
-                if (isOverspeed) Color.parseColor("#FCFFF4F4") else Color.parseColor("#FAFFFFFF"),
-                if (isOverspeed) Color.parseColor("#F0FDE2E2") else Color.parseColor("#EBEAF3EE"),
+                orbColors.fillStart,
+                orbColors.fillEnd,
                 Shader.TileMode.CLAMP
             )
             canvas.drawPath(unifiedPath, fillPaint)
@@ -220,7 +289,7 @@ class LiquidOrbView(
             sheenRect.set(cx - rx * 0.68f, cy - ry * 0.80f, cx + rx * 0.48f, cy - ry * 0.14f)
             sheenPaint.shader = LinearGradient(
                 sheenRect.left, sheenRect.top, sheenRect.left, sheenRect.bottom,
-                Color.parseColor("#C2FFFFFF"),
+                orbColors.sheenTop,
                 Color.parseColor("#00FFFFFF"),
                 Shader.TileMode.CLAMP
             )
@@ -229,11 +298,7 @@ class LiquidOrbView(
             canvas.drawOval(sheenRect, sheenPaint)
             canvas.restore()
 
-            strokePaint.color = if (isOverspeed) {
-                Color.parseColor("#E6C94A4A")
-            } else {
-                Color.parseColor("#FFFFFFFF")
-            }
+            strokePaint.color = orbColors.strokeColor
             canvas.drawPath(unifiedPath, strokePaint)
         } else {
             canvas.save()
@@ -249,8 +314,8 @@ class LiquidOrbView(
                 cy - r,
                 cx + r,
                 cy + r,
-                if (isOverspeed) Color.parseColor("#FCFFF4F4") else Color.parseColor("#FAFFFFFF"),
-                if (isOverspeed) Color.parseColor("#F0FDE2E2") else Color.parseColor("#EBEAF3EE"),
+                orbColors.fillStart,
+                orbColors.fillEnd,
                 Shader.TileMode.CLAMP
             )
             canvas.drawOval(tmpRect, fillPaint)
@@ -258,17 +323,13 @@ class LiquidOrbView(
             sheenRect.set(cx - r * 0.68f, cy - r * 0.80f, cx + r * 0.48f, cy - r * 0.14f)
             sheenPaint.shader = LinearGradient(
                 sheenRect.left, sheenRect.top, sheenRect.left, sheenRect.bottom,
-                Color.parseColor("#C2FFFFFF"),
+                orbColors.sheenTop,
                 Color.parseColor("#00FFFFFF"),
                 Shader.TileMode.CLAMP
             )
             canvas.drawOval(sheenRect, sheenPaint)
 
-            strokePaint.color = if (isOverspeed) {
-                Color.parseColor("#E6C94A4A")
-            } else {
-                Color.parseColor("#FFFFFFFF")
-            }
+            strokePaint.color = orbColors.strokeColor
             canvas.drawOval(tmpRect, strokePaint)
 
             canvas.restore()

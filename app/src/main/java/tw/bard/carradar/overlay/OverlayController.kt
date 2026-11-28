@@ -132,9 +132,16 @@ class OverlayController(
         startAnimationLoop()
     }
 
+    private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "orb_base_color" || key == "orb_alpha_pct" || key == "orb_saturation_pct") {
+            orbView?.postInvalidate()
+        }
+    }
+
     fun hide() {
         isLoopRunning = false
         pendingHideAfterRetract = false
+        prefs.unregisterListener(prefListener)
         orbView?.let { v ->
             v.removeCallbacks(frameRunnable)
             runCatching { wm.removeView(v) }
@@ -284,6 +291,7 @@ class OverlayController(
         runCatching {
             wm.addView(visualView, visualParams)
             wm.addView(proxyView, tParams)
+            prefs.registerListener(prefListener)
         }.onFailure {
             hide()
         }
